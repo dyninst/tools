@@ -12,7 +12,7 @@ import subprocess
 
 import pytest
 
-from conftest import ROOT, master_abi_only, needs_build
+from conftest import ROOT, master_abi_only, needs_build, x86_liveness
 from test_integration import FIX, pydyn
 from pydyn import rwcheck, rwspec
 
@@ -255,12 +255,15 @@ def test_a64_2534_spr_checker_agrees_with_run(tmp_path, mut):
 
 # ------------------------------------------------------------------ dyninst#2535 (LivenessSet ABI)
 
+@pytest.mark.dyninst
+@x86_liveness
 @master_abi_only
 def test_x86_traps_master_rules_on_master(tmp_path):
     r = pydyn("live", str(FIX / "x86_traps.yaml"), "--check", outdir=tmp_path / "o")
     assert r.returncode == 0 and " 0 mismatches" in r.stdout, r.stdout
 
 
+@pytest.mark.dyninst
 @master_abi_only
 def test_liveset_rules_refused_on_master_abi(tmp_path):
     r = pydyn("live", str(FIX / "x86_traps.yaml"), "--check", "--rules", "liveset-2535", outdir=tmp_path / "o",
@@ -268,6 +271,7 @@ def test_liveset_rules_refused_on_master_abi(tmp_path):
     assert r.returncode != 0 and "need a Dyninst with registers/LivenessSet.h" in r.stderr
 
 
+@pytest.mark.dyninst
 @needs_build("liveness-set-2535")
 def test_liveset_rules_match_2535(tmp_path):
     """The #2535 build agrees with the liveset-2535 rules; master's rules differ only at traps and MMX."""

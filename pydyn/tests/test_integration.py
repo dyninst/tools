@@ -94,6 +94,7 @@ def test_multi_build_edge_kind_ppc(tmp_path):
     assert "cond_ctr" not in out and "uncond_ctr" not in out
 
 
+@needs_build("edge-kind-2641")
 def test_worker_refuses_mixed_libraries(tmp_path):
     """A worker of one build that finds another build's libparseAPI already mapped refuses to run."""
     import sys

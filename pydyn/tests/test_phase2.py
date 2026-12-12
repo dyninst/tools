@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import ROOT, BASE, needs_tb, needs_build
+from conftest import ROOT, BASE, needs_tb, needs_build, x86_host
 from test_integration import FIX, TB, pydyn
 
 pytestmark = pytest.mark.dyninst
@@ -48,6 +48,7 @@ def test_fixture_insn_context_leak(tmp_path):
 @pytest.mark.parametrize("name,main,start", [("dyn.pie.stripped", "0x1149", "0x1060"),
                                              ("dyn.nopie.stripped", "0x401136", "0x401050")])
 @needs_tb
+@x86_host  # BPatch opens the x86_64 test binaries with the host's codegen
 def test_syms_entry_bpatch_findmain(tmp_path, name, main, start):
     r = pydyn("syms", "entry", str(TB / "dyninstAPI/findMain/x86_64" / name), outdir=tmp_path / "o")
     assert r.returncode == 0
@@ -70,6 +71,7 @@ def test_syms_plt_matches_expected(tmp_path):
 
 
 @needs_tb
+@x86_host  # binds the x86_64 test binary against the host's libraries
 def test_syms_plt_binds_and_versions(tmp_path):
     r = pydyn("syms", "plt", str(TB / "dyninstAPI/findMain/x86_64/dyn.pie.nostripped"), outdir=tmp_path / "o")
     line = [l for l in r.stdout.splitlines() if l.startswith("PLT ") and " printf " in l][0]
@@ -103,6 +105,7 @@ def master_entry():
     return builds.ensure_entry(builds.resolve(BASE), quiet=True)
 
 
+@x86_host  # gdb must unwind through the crash handler's signal frame
 def test_gdb_backtrace_on_crash(tmp_path, master_entry):
     from pydyn import run
     if not run.find_gdb():

@@ -45,6 +45,12 @@ HAVE_BASE = _resolves(BASE)
 # Builds with dyninst#2535's LivenessSet ABI analyze every architecture and use other liveness rules.
 BASE_LIVENESS_SET = HAVE_BASE and (builds.resolve(BASE).prefix / "include/registers/LivenessSet.h").exists()
 master_abi_only = pytest.mark.skipif(BASE_LIVENESS_SET, reason="base build has the #2535 ABI")
+# With master's ABI, liveness works only for the host's own architecture.
+import platform  # noqa: E402
+HOST_ARCH = platform.machine()
+x86_host = pytest.mark.skipif(HOST_ARCH != "x86_64", reason="needs an x86_64 host")
+x86_liveness = pytest.mark.skipif(HOST_ARCH != "x86_64" and not BASE_LIVENESS_SET,
+                                  reason="x86_64 liveness needs an x86_64 host or a #2535-ABI build")
 TB = Path(os.environ.get("PYDYN_TEST_BINARIES", "/nonexistent-test-binaries")).expanduser()
 needs_tb = pytest.mark.skipif(not TB.is_dir(), reason="set PYDYN_TEST_BINARIES to the Dyninst test binaries")
 
