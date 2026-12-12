@@ -1,0 +1,7 @@
+# pydyn-fixture/1: a conditional tail call (je to g's entry), the #2625 liveness case
+arch: x86_64
+base: 0x2000
+funcs: {f: 0x2000, g: 0x2020}
+code:
+  0x2000: "85ff 0f8418000000 31c0 c3"   # test edi,edi; je g; xor eax,eax; ret
+  0x2020: "4889f8 c3"                   # mov rax,rdi; ret

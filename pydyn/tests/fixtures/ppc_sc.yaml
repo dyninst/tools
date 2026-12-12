@@ -1,0 +1,6 @@
+# pydyn-fixture/1: ppc64le sc (see a64_svc.yaml).
+arch: ppc64le
+base: 0x1000
+funcs: {s: 0x1000}
+code:
+  0x1000: "01000038 02000044 1422637c 2000804e"   # li r0,1; sc; add r3,r3,r4; blr

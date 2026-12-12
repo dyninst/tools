@@ -1,0 +1,45 @@
+# pydyn configuration. Copy to builds.toml next to bin/ (git-ignored), or to
+# ~/.config/pydyn/builds.toml, or point $PYDYN_CONFIG at it. Every setting is optional:
+# without this file, pass --dyninst <install prefix or Dyninst_DIR>, or set $Dyninst_DIR.
+#
+# Format: a small TOML subset. `key = "string"` or `key = ["a", "b"]` lines under [settings]
+# and [aliases]; `#` comments.
+
+[settings]
+# The build to use when no --dyninst is given (an alias, a workspace name or a path).
+# Environment: PYDYN_DYNINST.
+# default = "master"
+
+# A directory with one Dyninst workspace per subdirectory: <workspace_root>/<name>/install.
+# Then `--dyninst <name>` resolves to that install, `--dyninst <name>:<variant>` to
+# install-<variant>, `--dyninst .` to the workspace you are in, and `pydyn builds ls` lists them.
+# Environment: PYDYN_DYN_ROOT.
+# workspace_root = "~/src/dyninst-workspaces"
+
+# Hosts (by host-name prefix) that share workspace_root with other hosts keep their installs in
+# install-<host> (for example install-nodea). `--dyninst <name>` then picks this host's install.
+# shared_root_hosts = ["nodea", "nodeb"]
+
+# Where pydyn keeps its native builds, one subdirectory per host. Default: <checkout>/cache.
+# Environment: PYDYN_CACHE.
+# cache_dir = "~/.cache/pydyn"
+
+# A shell script that exports the toolchain the installs were built with. pydyn sources it in a
+# subshell and reads CXX, CMAKE, PFX (CMAKE_PREFIX_PATH), LIBDIRS (runtime library dirs) and SFX.
+# Environment: PYDYN_DYNENV.
+# env_script = "~/src/dyninst-env.sh"
+
+# The cmake to use (FindPython needs 3.18+). Default: cmake on PATH, or the newest match of
+# cmake_glob when that one is too old. Environment: PYDYN_CMAKE.
+# cmake = "/opt/cmake-3.28/bin/cmake"
+# cmake_glob = "/opt/cmake-*/bin/cmake"
+
+[aliases]
+# name = "install prefix", "Dyninst_DIR" or "workspace name"
+# master = "~/src/dyninst/install"
+# mypr = "~/src/dyninst-pr/install"
+#
+# Aliases the PR-comparison tests use (they skip when an alias is missing):
+# edge-kind-2641 = "..."            # dyninst/dyninst#2641
+# tailcall-liveness-2625 = "..."    # dyninst/dyninst#2625
+# liveness-set-2535 = "..."         # dyninst/dyninst#2535

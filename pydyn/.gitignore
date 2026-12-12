@@ -1,0 +1,14 @@
+# Local, per-site files: never commit.
+builds.toml
+venv/
+venv-*/
+cache/
+pydyn-out/
+scratch/
+__pycache__/
+*.pyc
+# core dumps (not src/core/)
+/core
+/core.[0-9]*
+/tests/**/core
+/tests/**/core.[0-9]*
