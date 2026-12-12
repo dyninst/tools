@@ -9,6 +9,7 @@ import fcntl
 import hashlib
 import json
 import os
+import platform
 import re
 import shlex
 import shutil
@@ -583,8 +584,34 @@ def _log(msg: str):
     print("pydyn: " + msg, file=sys.stderr, flush=True)
 
 
+# ELF e_machine values a host can load, by platform.machine(); x86_64 hosts also take i386 builds.
+_ELF_NAMES = {3: "i386", 21: "ppc64", 62: "x86_64", 183: "aarch64", 243: "riscv64"}
+_HOST_ELF = {"x86_64": {62, 3}, "i686": {3}, "i386": {3}, "aarch64": {183}, "ppc64le": {21}, "ppc64": {21},
+             "riscv64": {243}}
+
+
+def check_install_arch(inst: Install):
+    """Refuse an install built for another architecture (a shared filesystem holds several)."""
+    lib = next((p for p in (inst.lib64 / "libdyninstAPI.so", inst.lib64 / "libcommon.so") if p.exists()), None)
+    if lib is None:
+        return
+    with open(str(lib), "rb") as f:
+        hdr = f.read(20)
+    if len(hdr) < 20 or hdr[:4] != b"\x7fELF":
+        return
+    order = "little" if hdr[5] == 1 else "big"
+    mach = int.from_bytes(hdr[18:20], order)
+    ok = _HOST_ELF.get(platform.machine())
+    if ok is None or (mach in ok and order == sys.byteorder):
+        return
+    what = _ELF_NAMES.get(mach, "ELF machine %d" % mach) + ("" if order == sys.byteorder else " " + order + "-endian")
+    raise SelectorError("%s is built for %s, not for this host (%s %s); select this host's own install"
+                        % (inst.prefix, what, host(), platform.machine()))
+
+
 def ensure_entry(inst: Install, rebuild: bool = False, keep_build: bool = False, jobs: Optional[int] = None,
                  quiet: bool = False, require_fresh: bool = False) -> Entry:
+    check_install_arch(inst)
     ident = identity(inst)
     if require_fresh and ident.labels.get("install_stale") == "maybe":
         raise SelectorError("install %s may be stale vs its source (%s); --require-fresh is set"
@@ -630,12 +657,14 @@ def ensure_entry(inst: Install, rebuild: bool = False, keep_build: bool = False,
         t0 = time.monotonic()
         try:
             _build(ident, tmp, jobs or int(os.environ.get("PYDYN_JOBS", "16")), keep_build)
-        except BuildFailed:
+        except BuildFailed as e:
             failed_log.parent.mkdir(exist_ok=True)
+            msg = str(e)
             if (tmp / "build.log").exists():
                 shutil.copy(str(tmp / "build.log"), str(failed_log))
+                msg = msg.replace(str(tmp / "build.log"), str(failed_log))  # tmp is about to go
             shutil.rmtree(str(tmp), ignore_errors=True)
-            raise
+            raise BuildFailed(msg) from None
         info = ident.to_json()
         info["build_seconds"] = round(time.monotonic() - t0, 1)
         info["created"] = time.strftime("%Y-%m-%dT%H:%M:%S")

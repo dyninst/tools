@@ -244,3 +244,18 @@ def test_gc_stays_in_cache_dir(fake_dyn):
     outside.mkdir()
     builds.gc(dry_run=False, keep=0, older_than_days=0, max_size="1")
     assert outside.exists()
+
+
+def test_install_for_another_arch_is_refused(tmp_path, monkeypatch):
+    lib = tmp_path / "inst" / "lib"
+    lib.mkdir(parents=True)
+    hdr = bytearray(64)
+    hdr[:6] = b"\x7fELF\x02\x01"
+    hdr[18:20] = (21 if builds.platform.machine() != "ppc64le" else 183).to_bytes(2, "little")
+    (lib / "libdyninstAPI.so").write_bytes(bytes(hdr))
+    inst = builds.Install(selector="other", label="other", prefix=tmp_path / "inst")
+    with pytest.raises(builds.SelectorError, match="not for this host"):
+        builds.check_install_arch(inst)
+    hdr[18:20] = {"x86_64": 62, "aarch64": 183, "ppc64le": 21}.get(builds.platform.machine(), 0).to_bytes(2, "little")
+    (lib / "libdyninstAPI.so").write_bytes(bytes(hdr))
+    builds.check_install_arch(inst)  # this host's own: accepted
