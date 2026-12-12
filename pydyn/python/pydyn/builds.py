@@ -35,6 +35,10 @@ CHANGING_WINDOW_S = 60
 #
 # Lines before any [section] are read as aliases. Environment variables override [settings].
 
+def host() -> str:
+    return os.environ.get("PYDYN_HOST") or socket.gethostname().split(".")[0].lower()
+
+
 def _config_path() -> Optional[Path]:
     if os.environ.get("PYDYN_CONFIG"):
         return Path(os.environ["PYDYN_CONFIG"]).expanduser()
@@ -67,9 +71,14 @@ def load_config(path: Optional[Path] = None) -> Dict[str, Dict[str, object]]:
 
 
 def setting(key: str, env: Optional[str] = None, default=None):
+    """$env, else [settings.<host>] (for hosts that share one builds.toml), else [settings]."""
     if env and os.environ.get(env):
         return os.environ[env]
-    return load_config()["settings"].get(key, default)
+    cfg = load_config()
+    per_host = cfg.get("settings." + host(), {})
+    if key in per_host:
+        return per_host[key]
+    return cfg["settings"].get(key, default)
 
 
 def _opt_path(v) -> Optional[Path]:
@@ -99,10 +108,6 @@ class InstallChanging(Exception):
 
 class BuildFailed(Exception):
     pass
-
-
-def host() -> str:
-    return os.environ.get("PYDYN_HOST") or socket.gethostname().split(".")[0].lower()
 
 
 def host_sfx(h: Optional[str] = None) -> str:
@@ -669,6 +674,10 @@ def _build(ident: Identity, tmp: Path, jobs: int, keep_build: bool):
             "-Dpybind11_DIR=" + pb_dir,
             "-DPYDYN_IDENTITY_ID=" + ident.id,
             "-DPYDYN_EXTRA_RPATH=" + ident.env.get("LIBDIRS", "")]
+    py_inc = setting("python_include", "PYDYN_PYTHON_INCLUDE")
+    if py_inc:
+        # Headers of this interpreter kept outside the system (no -devel package installed).
+        args.append("-DPython_INCLUDE_DIR=" + str(Path(str(py_inc)).expanduser()))
     if ident.env.get("PFX"):
         args.append("-DCMAKE_PREFIX_PATH=" + ident.env["PFX"])
     if shutil.which("ccache"):

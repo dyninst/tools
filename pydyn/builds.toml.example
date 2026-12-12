@@ -34,6 +34,16 @@
 # cmake = "/opt/cmake-3.28/bin/cmake"
 # cmake_glob = "/opt/cmake-*/bin/cmake"
 
+# Headers of the interpreter pydyn runs under, when they are not where the interpreter says
+# (for example unpacked from the distribution's python3-devel package without root).
+# Environment: PYDYN_PYTHON_INCLUDE.
+# python_include = "~/opt/python3.11-headers/usr/include/python3.11"
+
+# Per-host overrides, for hosts that share this file: [settings.<host>] (short host name, lower
+# case) takes precedence over [settings] on that host.
+# [settings.nodea]
+# python_include = "~/opt/nodea-headers/usr/include/python3.11"
+
 [aliases]
 # name = "install prefix", "Dyninst_DIR" or "workspace name"
 # master = "~/src/dyninst/install"

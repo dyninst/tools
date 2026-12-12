@@ -215,6 +215,8 @@ project filesystem:
 - **Installs per host.** If each host keeps its own install of a workspace as `install-<host>`,
   list those hosts in `settings.shared_root_hosts`; `--dyninst <name>` then picks this host's
   install and never another architecture's.
+- **Settings per host.** `[settings.<host>]` in a shared `builds.toml` overrides `[settings]` on
+  that host, for example a different `python_include` per architecture.
 - **Identity hashing** reads every file of an install once; a stat cache
   (`<cache_dir>/<host>/statcache.json`) skips unchanged files later, which matters on network
   filesystems.

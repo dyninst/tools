@@ -51,6 +51,17 @@ def test_resolve_default_and_env(fake_dyn, monkeypatch):
     assert builds.resolve(None, dyn_root=fake_dyn).label == "pr-foo"
 
 
+def test_per_host_settings(fake_dyn, monkeypatch):
+    (builds.PYDYN_HOME / "builds.toml").write_text(
+        '[settings]\ncache_dir = "/c/all"\n[settings.nodea]\ncache_dir = "/c/a"\n[aliases]\nx = "y"\n')
+    monkeypatch.delenv("PYDYN_CACHE", raising=False)
+    monkeypatch.setenv("PYDYN_HOST", "nodea")
+    assert builds.setting("cache_dir") == "/c/a" and builds.cache_root() == Path("/c/a/nodea")
+    monkeypatch.setenv("PYDYN_HOST", "nodeb")
+    assert builds.setting("cache_dir") == "/c/all"
+    assert builds.load_aliases() == {"x": "y"}
+
+
 def test_resolve_host_suffix(fake_dyn):
     (builds.PYDYN_HOME / "builds.toml").write_text('[settings]\nshared_root_hosts = ["nodea", "nodeb"]\n')
     make_install(fake_dyn, "pr-foo", "install-nodea1")
