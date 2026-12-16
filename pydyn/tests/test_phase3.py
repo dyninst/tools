@@ -115,6 +115,14 @@ def test_jt_view_and_filtered_log(tmp_path):
     assert log.stat().st_size < 2 * 1024 * 1024
 
 
+@needs_tb
+def test_jt_without_a_table(tmp_path):
+    """A direct jump has no table: the JTNONE record and the out-edges are separate JSON lines."""
+    r = pydyn("jt", str(STAT), "--jump", "0x8ae4", "--no-log", "--no-slice", outdir=tmp_path / "o")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "no resolved jump table at 0x8ae4 (block " in r.stdout and "in handle_amd); out-edges:" in r.stdout
+    assert "  edge " in r.stdout and "0x8aae" in r.stdout
+
 def test_insn_assign_probe_reports(tmp_path):
     """--check-context compares an operator=-reused Instruction with a copy for every instruction."""
     r = pydyn("insn", "--arch", "x86_64", "85ff 740a", "--check-context", "--json", outdir=tmp_path / "o")

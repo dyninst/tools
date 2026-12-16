@@ -972,9 +972,11 @@ void Session::write_jt(std::ostream &out, uint64_t addr) const {
   if (!found) {
     // Not a resolved table: show the block's out-edges so an unresolved jump is visible.
     for (auto &fb : owners_of(co, addr)) {
-      JsonObj j(out);
-      j.s("r", "JTNONE").a("a", addr).a("f", fb.first->addr()).s("fname", fb.first->name())
-          .a("b", fb.second->start()).a("last", fb.second->lastInsnAddr());
+      {
+        JsonObj j(out);
+        j.s("r", "JTNONE").a("a", addr).a("f", fb.first->addr()).s("fname", fb.first->name())
+            .a("b", fb.second->start()).a("last", fb.second->lastInsnAddr());
+      }
       for (ParseAPI::Edge *e : fb.second->targets()) {
         JsonObj k(out);
         k.s("r", "JTOUT").a("key", addr).s("type", format(e->type())).b("interproc", e->interproc())
