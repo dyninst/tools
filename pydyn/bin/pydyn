@@ -1,0 +1,19 @@
+#!/bin/bash
+# pydyn entry point: a fixed interpreter and the pure-Python front end. It never imports _pydyn;
+# worker processes do, one Dyninst build each (DESIGN.md §9.4.5).
+#
+# Interpreter: $PYDYN_PYTHON, else <checkout>/venv-<host>/bin/python (one checkout shared by
+# hosts of different architectures), else <checkout>/venv/bin/python, else python3 on PATH.
+here="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
+export PYTHONPATH="$here/python${PYTHONPATH:+:$PYTHONPATH}"
+export PYTHONDONTWRITEBYTECODE=1
+py="${PYDYN_PYTHON:-}"
+if [ -z "$py" ]; then
+  h="${PYDYN_HOST:-$(hostname -s 2>/dev/null || hostname)}"
+  h="${h%%.*}"; h="${h,,}"
+  for v in "$here/venv-$h" "$here/venv"; do
+    if [ -x "$v/bin/python" ]; then py="$v/bin/python"; break; fi
+  done
+  [ -n "$py" ] || py="$(command -v python3)"
+fi
+exec "$py" -m pydyn.cli "$@"

@@ -1,0 +1,7 @@
+# pydyn-fixture/1: the .text of cond.o (cond.s), the #2641 conditional-CTR/LR case
+arch: ppc64le
+funcs: {cond_ctr: 0x0, cond_lr: 0x14, uncond_ctr: 0x24}
+code:
+  0x0:  "0000232c a603897c 2004824c 01006038 2000804e"  # cmpdi; mtctr; bnectr; li; blr
+  0x14: "0000232c 2000824d 02006038 2000804e"           # cmpdi; beqlr; li; blr
+  0x24: "a603897c 2004804e"                             # mtctr; bctr

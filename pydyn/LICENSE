@@ -1,0 +1,9 @@
+pydyn is distributed under the GNU Lesser General Public License, version 2.1, or (at your
+option) any later version: the license of Dyninst, which pydyn builds against.
+
+The full text of the license is at https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html
+(Dyninst ships a copy as LICENSE.md).
+
+This library is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY;
+without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See
+the GNU Lesser General Public License for more details.

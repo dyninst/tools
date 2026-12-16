@@ -1,0 +1,6 @@
+# pydyn-fixture/1: aarch64 svc: liveness around a system call.
+arch: aarch64
+base: 0x1000
+funcs: {s: 0x1000}
+code:
+  0x1000: "a80b80d2 010000d4 0000018b c0035fd6"   # mov x8,#93; svc #0; add x0,x0,x1; ret

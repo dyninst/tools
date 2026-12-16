@@ -1,0 +1,1 @@
+{"edge_flags": @PYDYN_HAVE_EDGE_FLAGS@, "edge_kind_v2": @PYDYN_HAVE_EDGE_KIND_V2@, "liveness_set": @PYDYN_HAVE_LIVENESS_SET@, "zydis": @PYDYN_HAVE_ZYDIS@, "capstone": @PYDYN_HAVE_CAPSTONE@, "bpatch": @PYDYN_HAVE_BPATCH@, "install_lib64": "@PYDYN_INSTALL_LIB64@", "cxx": "@PYDYN_CXX_ID@", "identity": "@PYDYN_IDENTITY_ID@"}
