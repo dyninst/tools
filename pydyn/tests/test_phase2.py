@@ -1,6 +1,7 @@
 """Phase 2 end to end: fixtures, cfg explain, syms, gdb on crash/stall. Read-only installs."""
 
 import json
+import re
 import os
 from pathlib import Path
 
@@ -114,7 +115,18 @@ def test_gdb_backtrace_on_crash(tmp_path, master_entry):
                            timeout=200)
     assert rr.signal == 11 and rr.crash and rr.crash["signal"] == 11
     bt = Path(rr.backtraces[0]).read_text()
-    assert "on_fatal" in bt and "string_at" in bt
+    assert "on_fatal" in bt
+    # The fault is in ctypes.string_at: one of the frames between the signal handler and ctypes'
+    # libffi call. Without debug symbols for _ctypes (Ubuntu 20.04's python3.8) gdb shows that frame
+    # as "?? () from .../_ctypes...so" instead of by name.
+    lines = bt.splitlines()
+    i = next(n for n, l in enumerate(lines) if "<signal handler called>" in l)
+    fault = []
+    for l in lines[i + 1:]:
+        if "libffi" in l or "ffi_call" in l or "_ctypes_callproc" in l:
+            break
+        fault.append(l)
+    assert any("string_at" in l or re.search(r"\?\? \(\) from \S*/_ctypes[^/]*\.so", l) for l in fault), fault
     assert not list(tmp_path.glob("core*"))
 
 
