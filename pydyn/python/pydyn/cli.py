@@ -605,9 +605,99 @@ def cmd_slice(a):
     return 0
 
 
+def _jt_summary(label, recs):
+    jts = [r for r in recs if r["r"] == "JT"]
+    un = [r for r in recs if r["r"] == "JTUNRES"]
+    print("%s: %d jump tables, %d entries; without a table: %d jmp *reg, %d jmp *mem (PLT/GOT)"
+          % (label, len(jts), sum(r["n"] for r in jts), sum(not r["mem"] for r in un), sum(r["mem"] for r in un)))
+
+
+def _jt_by_jump(recs):
+    """jump address -> (base, end, sorted targets), or "unresolved"."""
+    out = {}
+    tg = {}
+    for r in recs:
+        if r["r"] == "JTE":
+            tg.setdefault(r["key"], set()).add(r["trg"])
+    for r in recs:
+        if r["r"] == "JT":
+            out[r["jump"]] = (r["base"], r["end"], tuple(sorted(tg.get(r["key"], ()), key=lambda x: int(x, 16))))
+        elif r["r"] == "JTUNRES":
+            out.setdefault(r["jump"], "unresolved")
+    return out
+
+
+def _show(v):
+    if v is None:
+        return "no indirect jump"
+    if v == "unresolved":
+        return "unresolved"
+    return "table [%s, %s) %d targets" % (v[0], v[1], len(v[2]))
+
+
+def cmd_jt_all(a, opts, binary):
+    from . import jttruth
+    truth = None
+    if a.truth:
+        try:
+            truth = jttruth.truth_tables(binary)
+        except jttruth.TruthError as e:
+            raise SystemExit("pydyn: %s" % e)
+        print("truth: %d relative jump tables, %d slots (from %s's relocations)"
+              % (len(truth), sum(len(t["slots"]) for t in truth.values()), binary.name))
+    per = []
+    for sel in sels(a):
+        e = jobs.entry_for(sel, opts)
+        recs = jobs.jt_all(e, binary, opts)
+        per.append((e.label, recs))
+        if a.json:
+            for r in recs:
+                print(json.dumps(dict(r, build=e.label), sort_keys=True))
+        else:
+            _jt_summary(e.label, recs)
+        if truth is not None:
+            vs = jttruth.grade(truth, jttruth.dyninst_tables(recs))
+            if a.json:
+                for v in vs:
+                    print(json.dumps(dict(v, build=e.label), sort_keys=True))
+                continue
+            counts = {g: sum(v["grade"] == g for v in vs) for g in jttruth.GRADES}
+            print("  " + ", ".join("%s %d" % (g, n) for g, n in counts.items()))
+            bad = [v for v in vs if v["grade"] != "exact"]
+            for v in bad[:a.max_list]:
+                where = "jump %s in %s" % (v["jump"], v["fname"]) if "jump" in v else "loaded at %s" % ", ".join(v["refs"])
+                detail = ""
+                if v["grade"] in ("under-read", "over-read", "wrong-target"):
+                    detail = ": %d slots, Dyninst read %d (%d missing, %d extra, %d wrong)" % (
+                        v["truth_n"], v["dyn_n"], v["missing"], v["extra"], v["wrong"])
+                elif v["grade"] == "missed":
+                    detail = ": %d slots, no Dyninst table at this base" % v["truth_n"]
+                else:
+                    detail = ": %d slots read; not a relative table in the relocations" % v["dyn_n"]
+                print("  %-12s table %s, %s%s" % (v["grade"], v["base"], where, detail))
+            if len(bad) > a.max_list:
+                print("  ... %d more (--max-list, or --json for all)" % (len(bad) - a.max_list))
+    if len(per) == 2 and not a.json:
+        (la, ra), (lb, rb) = per
+        ja, jb = _jt_by_jump(ra), _jt_by_jump(rb)
+        diff = sorted((j for j in set(ja) | set(jb) if ja.get(j) != jb.get(j)), key=lambda x: int(x, 16))
+        print("-- %d indirect jumps differ between %s and %s" % (len(diff), la, lb))
+        for j in diff[:a.max_list]:
+            print("  %s  %s: %s | %s: %s" % (j, la, _show(ja.get(j)), lb, _show(jb.get(j))))
+        if len(diff) > a.max_list:
+            print("  ... %d more (--max-list)" % (len(diff) - a.max_list))
+    return 0
+
+
 def cmd_jt(a):
     opts = opts_from(a)
     binary = Path(a.binary)
+    if a.truth:
+        a.all = True
+    if a.all == bool(a.jump):
+        raise SystemExit("pydyn jt: give either --jump ADDR or --all")
+    if a.all:
+        return cmd_jt_all(a, opts, binary)
     addr = int(a.jump, 0)
     for sel in sels(a):
         e = jobs.entry_for(sel, opts)
@@ -896,9 +986,17 @@ def build_parser():
     add_common(sl, multi=True)
     sl.set_defaults(func=cmd_slice)
 
-    jt = sub.add_parser("jt", help="jump table at an indirect jump: parse data, slice, filtered parser log")
+    jt = sub.add_parser("jt", help="jump table at an indirect jump: parse data, slice, filtered parser log; "
+                                   "or every table (--all), graded against relocations (--truth)")
     jt.add_argument("binary", help="a binary or a byte fixture (.yaml)")
-    jt.add_argument("--jump", required=True, help="address of the indirect jump (or its block)")
+    jt.add_argument("--jump", help="address of the indirect jump (or its block)")
+    jt.add_argument("--all", action="store_true",
+                    help="every jump table and every indirect jump without one; with two --dyninst builds, "
+                         "the jumps whose result differs")
+    jt.add_argument("--truth", action="store_true",
+                    help="implies --all: grade each table against the binary's relocations (x86_64 ELF "
+                         "linked with -Wl,--emit-relocs; relative tables only)")
+    jt.add_argument("--max-list", type=int, default=50, help="--all: list at most this many tables or jumps")
     jt.add_argument("--no-log", action="store_true", help="skip the DYNINST_DEBUG_PARSING capture")
     jt.add_argument("--no-slice", action="store_true")
     jt.add_argument("--log-lines", type=int, default=40)

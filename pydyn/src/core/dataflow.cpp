@@ -926,7 +926,7 @@ void Session::write_slice(std::ostream &out, uint64_t addr, const SliceOptions &
 
 // ------------------------------------------------------------------ jump tables
 
-void Session::write_jt(std::ostream &out, uint64_t addr) const {
+void Session::write_jt(std::ostream &out, uint64_t addr, bool all) const {
   CodeObject *co = impl_->co;
   if (!co) throw std::runtime_error("jt needs a parsed session");
   std::vector<Address> starts;  // every table start in the binary, for over-read checks
@@ -941,7 +941,7 @@ void Session::write_jt(std::ostream &out, uint64_t addr) const {
     auto &jt = f->getJumpTables();
     for (auto &kv : jt) {
       Block *b = kv.second.block;
-      bool match = kv.first == addr || (b && (b->lastInsnAddr() == addr || b->start() == addr));
+      bool match = all || kv.first == addr || (b && (b->lastInsnAddr() == addr || b->start() == addr));
       if (!match) continue;
       found = true;
       auto &t = kv.second;
@@ -968,6 +968,31 @@ void Session::write_jt(std::ostream &out, uint64_t addr) const {
               .s("trg", e->sinkEdge() ? "sink" : hexaddr(e->trg()->start()));
         }
     }
+  }
+  if (all) {
+    // Indirect jumps the parser left without a table: blocks whose indirect out-edge goes to the sink.
+    std::set<Address> keyed;
+    for (Function *f : fs)
+      for (auto &kv : f->getJumpTables()) {
+        keyed.insert(kv.first);
+        if (kv.second.block) keyed.insert(kv.second.block->lastInsnAddr());
+      }
+    std::set<Address> done;
+    for (Function *f : fs)
+      for (Block *b : f->blocks()) {
+        if (keyed.count(b->lastInsnAddr()) || done.count(b->lastInsnAddr())) continue;
+        bool indirect_to_sink = false;
+        for (ParseAPI::Edge *e : b->targets())
+          if (e->type() == ParseAPI::INDIRECT && e->sinkEdge()) indirect_to_sink = true;
+        if (!indirect_to_sink) continue;
+        done.insert(b->lastInsnAddr());
+        JsonObj j(out);
+        // jmp *mem (PLT stubs, GOT tail calls) never uses a table; jmp *reg may have lost one.
+        InstructionAPI::Instruction in = b->getInsn(b->lastInsnAddr());
+        j.s("r", "JTUNRES").a("jump", b->lastInsnAddr()).a("f", f->addr()).s("fname", f->name()).a("b", b->start())
+            .b("mem", in.isValid() && in.readsMemory());
+      }
+    return;
   }
   if (!found) {
     // Not a resolved table: show the block's out-edges so an unresolved jump is visible.

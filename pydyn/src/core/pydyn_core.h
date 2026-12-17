@@ -71,7 +71,7 @@ public:
                         bool shared_analyzer) const;
   void write_ipa_ra(std::ostream &out, const std::string &func) const;
   void write_slice(std::ostream &out, uint64_t addr, const SliceOptions &o) const;
-  void write_jt(std::ostream &out, uint64_t addr) const;
+  void write_jt(std::ostream &out, uint64_t addr, bool all = false) const;
 
   struct Impl;
 

@@ -132,8 +132,8 @@ def main(argv):
                            all=bool(job.get("all")), follow_calls=bool(job.get("follow_calls")),
                            max_nodes=int(job.get("max_nodes", 2000)))
         else:
-            text = s.jt(int(job["addr"]))
-            if job.get("with_slice"):
+            text = s.jt(int(job.get("addr", 0)), all=bool(job.get("all")))
+            if job.get("with_slice") and not job.get("all"):
                 try:
                     text += s.slice(int(job["addr"]), max_nodes=int(job.get("max_nodes", 2000)))
                 except RuntimeError as e:

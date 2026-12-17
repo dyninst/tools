@@ -408,6 +408,11 @@ def jt(entry, binary: Path, addr: int, opts: JobOpts, log: bool = True, with_sli
     return recs, {"kept": len(lines), "dropped": rr.filtered_out, "lines": lines, "log": str(o.outdir / (tag + ".log"))}
 
 
+def jt_all(entry, binary: Path, opts: JobOpts):
+    """Every resolved jump table (JT, JTE, JTOUT) and every indirect jump left without one (JTUNRES)."""
+    return _records(entry, opts, _tag(binary, entry, "jt-all"), {"kind": "jt", "all": True}, "jt --all", binary)[0]
+
+
 # ---------------------------------------------------------------- rewrite (Phase 4)
 
 def install_libdir(entry) -> Path:

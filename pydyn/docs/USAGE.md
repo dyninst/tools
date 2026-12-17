@@ -142,6 +142,8 @@ build with the per-architecture ABI of dyninst#2535.
 ```sh
 pydyn slice BIN --addr 0x4a10 [--reg rax | --all] [--forward] [--follow-calls] [--decisions]
 pydyn jt BIN --jump 0x4b20 [--no-log] [--no-slice] [--log-lines 400]
+pydyn jt BIN --all [--dyninst A --dyninst B]
+pydyn jt BIN --truth [--dyninst A --dyninst B] [--json] [--max-list 50]
 ```
 
 `slice` runs Dyninst's Slicer with predicates that record every decision, and prints the nodes,
@@ -149,6 +151,18 @@ the edges and a table of where and why the slice stopped. `jt` shows the parse's
 for one indirect jump (bounds, stride, entries, target expression), its out-edges, a generic
 backward slice (an approximation of the parser's own), and the `DYNINST_DEBUG_PARSING` lines for
 that jump, filtered as they stream.
+
+`jt --all` lists every resolved table and every indirect jump left without one (split into
+`jmp *reg`, where a table may have been missed, and `jmp *mem`, PLT stubs and GOT tail calls). With
+two builds it prints the jumps whose result differs: a table's bounds or set of targets, or
+resolved in one build only. `jt --truth` (implies `--all`) grades each table against the
+binary's own relocations: an x86_64 ELF linked with `-Wl,--emit-relocs` keeps one `R_X86_64_PC32`
+per table slot, holes included, and one for the `lea` that loads each table's base, so every
+relative table (gcc and clang, `-fPIC`/`-fPIE`) is known exactly. Grades: `exact`, `under-read`
+(slots Dyninst did not read), `over-read` (read past the table's end), `wrong-target`, `missed` (no
+Dyninst table at that base) and `no-truth` (a Dyninst table the relocations do not describe, e.g. an
+absolute non-PIC table). aarch64 and ppc64le tables leave no relocations, so `--truth` refuses
+them.
 
 ## rewrite
 

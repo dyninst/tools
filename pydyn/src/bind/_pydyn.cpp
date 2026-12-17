@@ -180,15 +180,15 @@ PYBIND11_MODULE(_pydyn, m) {
           py::arg("follow_calls") = false, py::arg("max_nodes") = 2000)
       .def(
           "jt",
-          [](const Session &s, uint64_t addr) {
+          [](const Session &s, uint64_t addr, bool all) {
             std::ostringstream o;
             {
               py::gil_scoped_release nogil;
-              s.write_jt(o, addr);
+              s.write_jt(o, addr, all);
             }
             return o.str();
           },
-          py::arg("addr"));
+          py::arg("addr"), py::arg("all") = false);
 
   m.def("install_crash_stop", &pydyn::install_crash_stop);
   m.def("tramps", [](const std::string &path, const std::vector<uint64_t> &funcs,
