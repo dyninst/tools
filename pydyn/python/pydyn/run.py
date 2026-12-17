@@ -131,7 +131,9 @@ def run_watched(argv: List[str], env: Optional[Dict[str, str]] = None, timeout: 
     """gdb_dir: if set, take a gdb backtrace on the first stall of each window (at most
     MAX_STALL_BT) and when the child announces `pydyn-crash <pid> <sig>` (crash_stop hook).
     line_filter(line) -> bool: stderr lines it rejects are counted but neither logged nor kept
-    (for huge debug logs such as DYNINST_DEBUG_PARSING; pydyn-* lines always pass)."""
+    (for huge debug logs such as DYNINST_DEBUG_PARSING; pydyn-* lines always pass). If it also
+    has select(data) -> (kept lines, number dropped), stderr is read in chunks of whole lines
+    and select() decides instead; it must pass every line starting with pydyn-."""
     res = RunResult(argv=list(argv))
     base_env = dict(os.environ)
     full_env = dict(base_env)
@@ -149,6 +151,27 @@ def run_watched(argv: List[str], env: Optional[Dict[str, str]] = None, timeout: 
     logf = open(str(log_path), "w") if log_path else None
     lock = threading.Lock()
 
+    def keep(line, now):
+        with lock:
+            last_line[0] = now
+            tail.append(line)
+            del tail[:-50]
+            if line.startswith("pydyn-crash "):
+                parts = line.split()
+                try:
+                    crash_box.append((int(parts[1]), int(parts[2])))
+                except (IndexError, ValueError):
+                    pass
+            if line.startswith("pydyn-progress "):
+                parts = line.split()
+                res.phases.append({"phase": parts[1], "at": round(now - t0, 3),
+                                   "rss_kb": _proc_status(pid).get("VmRSS", 0)})
+        if logf:
+            logf.write("%9.3f %s\n" % (now - t0, line))
+            logf.flush()
+        if echo:
+            print(line, file=sys.stderr, flush=True)
+
     def reader():
         for raw in iter(proc.stderr.readline, b""):
             line = raw.decode(errors="replace").rstrip("\n")
@@ -158,27 +181,33 @@ def run_watched(argv: List[str], env: Optional[Dict[str, str]] = None, timeout: 
                     last_line[0] = now
                     res.filtered_out += 1
                 continue
-            with lock:
-                last_line[0] = now
-                tail.append(line)
-                del tail[:-50]
-                if line.startswith("pydyn-crash "):
-                    parts = line.split()
-                    try:
-                        crash_box.append((int(parts[1]), int(parts[2])))
-                    except (IndexError, ValueError):
-                        pass
-                if line.startswith("pydyn-progress "):
-                    parts = line.split()
-                    res.phases.append({"phase": parts[1], "at": round(now - t0, 3),
-                                       "rss_kb": _proc_status(pid).get("VmRSS", 0)})
-            if logf:
-                logf.write("%9.3f %s\n" % (now - t0, line))
-                logf.flush()
-            if echo:
-                print(line, file=sys.stderr, flush=True)
+            keep(line, now)
 
-    rt = threading.Thread(target=reader, daemon=True)
+    def chunk_reader():
+        # A filter with select() sees whole chunks of complete lines, so a huge debug log
+        # never goes through Python one line at a time.
+        fd = proc.stderr.fileno()
+        rest = b""
+        while True:
+            chunk = os.read(fd, 1 << 20)
+            if chunk:
+                data = rest + chunk
+                cut = data.rfind(b"\n") + 1
+                data, rest = data[:cut], data[cut:]
+            else:
+                data, rest = (rest + b"\n" if rest else b""), b""
+            if data:
+                kept, dropped = line_filter.select(data)
+                now = time.monotonic()
+                with lock:
+                    last_line[0] = now
+                    res.filtered_out += dropped
+                for line in kept:
+                    keep(line, now)
+            if not chunk:
+                break
+
+    rt = threading.Thread(target=chunk_reader if hasattr(line_filter, "select") else reader, daemon=True)
     rt.start()
 
     done = threading.Event()

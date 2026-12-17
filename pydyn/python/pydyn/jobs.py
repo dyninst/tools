@@ -340,6 +340,7 @@ class JtLogFilter:
         self.inside = False
         self.kept = 0
         self.cap = cap
+        self._needles = [st.lower().encode() for st in self.STARTS] + [b"pydyn-", self.hex.encode()]
 
     def __call__(self, line: str) -> bool:
         for st in self.STARTS:
@@ -353,6 +354,40 @@ class JtLogFilter:
             self.kept += 1
             return True
         return False
+
+    def select(self, data: bytes):
+        """The chunk form of __call__ for run_watched: data is whole lines. Returns (kept lines,
+        number dropped). Only lines containing a start marker, "pydyn-" or the address's hex
+        digits, and the lines inside the jump's window, are looked at in Python; the rest are
+        skipped with bytes.find."""
+        low = data.lower()
+        starts = set()
+        for needle in self._needles:
+            i = low.find(needle)
+            while i >= 0:
+                ls = low.rfind(b"\n", 0, i) + 1
+                starts.add(ls)
+                i = low.find(needle, low.find(b"\n", i) + 1)
+        kept = []
+        cur = 0
+
+        def span(a, b):
+            # Lines between candidates: kept only inside the window and under the cap.
+            if self.inside and self.kept < self.cap and a < b:
+                for raw in data[a:b].split(b"\n")[:-1]:
+                    line = raw.decode(errors="replace")
+                    if self(line):
+                        kept.append(line)
+
+        for ls in sorted(starts):
+            span(cur, ls)
+            le = data.find(b"\n", ls)
+            line = data[ls:le].decode(errors="replace")
+            if line.startswith("pydyn-") or self(line):
+                kept.append(line)
+            cur = le + 1
+        span(cur, len(data))
+        return kept, data.count(b"\n") - len(kept)
 
 
 def jt(entry, binary: Path, addr: int, opts: JobOpts, log: bool = True, with_slice: bool = True):
