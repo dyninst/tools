@@ -53,10 +53,12 @@ def test_insn_goldens(arch, hexs, text, cat, reads, tmp_path):
         assert r["read"] == reads
 
 
-def test_sticky_prefix_leak_on_master(tmp_path):
+def test_sticky_prefix_clean_on_master(tmp_path):
+    # A rep prefix used to leak into the next instructions decoded by the same decoder; fixed by
+    # dyninst c125715a8a (#2653), so a reused decoder now agrees with a fresh one.
     recs = insn_json("x86_64", "f3480fbcc7 4801c8 c3", tmp_path, "--check-context")
-    assert [r["ctx"] for r in recs] == ["clean", "leak", "leak"]
-    assert recs[1]["fresh_text"].startswith("add ")
+    assert [r["ctx"] for r in recs] == ["clean", "clean", "clean"]
+    assert recs[1]["text"].startswith("add ")
     clean = insn_json("x86_64", "4801c8 c3", tmp_path, "--check-context")
     assert all(r["ctx"] == "clean" for r in clean)
 

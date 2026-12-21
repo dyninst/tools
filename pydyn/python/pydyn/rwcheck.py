@@ -31,6 +31,11 @@ def far_ref(recs: List[dict], **_) -> List[dict]:
             if r.get("form") in ("push-ret", "jmp-abs64") and pic:
                 out.append({"check": "far-ref", "severity": "error", "fa": r["fa"], "a": r.get("out_a", r["fa"]),
                             "msg": "springboard jumps to absolute %s (%s) in PIC output" % (r["trg"], r["form"])})
+            if r.get("form") == "trap":
+                out.append({"check": "far-ref", "severity": "warn", "fa": r["fa"], "a": r.get("out_a", r["fa"]),
+                            "msg": "trap springboard (int3): the function runs only if the RT library's trap "
+                                   "handler is active in the rewritten program"})
+                continue
             if not r.get("into_inst"):
                 extra = (" (with the function's section shift it would be %s)" % r["trg_shifted"]
                          if r.get("trg_shifted") else "")

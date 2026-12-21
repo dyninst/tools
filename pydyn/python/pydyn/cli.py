@@ -762,9 +762,15 @@ def _render_tramps(recs, max_insns):
             continue
         moved = " (at %s in OUT)" % r["out_a"] if r.get("out_a") not in (None, r["fa"]) else ""
         sb = r["insn"].strip() if r.get("form", "jmp") == "jmp" else r["form"]
+        if r.get("form") == "reg-ret":
+            sb += " (red-zone skip)" if r.get("rz_skip") else " (no red-zone skip)"
         dest = r.get("trg", "?") + (" (+shift: %s)" % r["trg_shifted"] if r.get("trg_shifted") else "")
-        out.append("function %s %s%s: springboard %s -> %s%s" % (r["fname"], r["fa"], moved, sb, dest,
-                                                              "" if r.get("into_inst") else "  (NOT into .dyninstInst)"))
+        if r.get("form") == "trap":
+            out.append("function %s %s%s: springboard trap (int3), redirected by the RT trap handler"
+                       % (r["fname"], r["fa"], moved))
+        else:
+            out.append("function %s %s%s: springboard %s -> %s%s" % (r["fname"], r["fa"], moved, sb, dest,
+                                                                  "" if r.get("into_inst") else "  (NOT into .dyninstInst)"))
         ins = by.get(r["fa"], [])
         for i in ins[:max_insns]:
             note = ""

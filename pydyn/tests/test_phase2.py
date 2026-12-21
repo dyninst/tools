@@ -38,12 +38,12 @@ def test_explain_identical(tmp_path):
     assert r.returncode == 0 and "no CFG differences" in r.stdout
 
 
-def test_fixture_insn_context_leak(tmp_path):
+def test_fixture_insn_context_clean(tmp_path):
     r = pydyn("insn", str(FIX / "x86_sticky.yaml"), "--func", "f", "--check-context", "--json",
               outdir=tmp_path / "o")
     recs = [json.loads(l) for l in r.stdout.splitlines() if l.startswith("{")]
     assert [x["a"] for x in recs] == ["0x1000", "0x1005", "0x1008", "0x100a", "0x100d"]
-    assert recs[0]["ctx"] == "clean" and recs[1]["ctx"] == "leak"   # master 525ae8084d
+    assert all(x["ctx"] == "clean" for x in recs)   # leaked before dyninst c125715a8a (#2653)
 
 
 @pytest.mark.parametrize("name,main,start", [("dyn.pie.stripped", "0x1149", "0x1060"),

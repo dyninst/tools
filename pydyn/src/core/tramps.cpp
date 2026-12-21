@@ -6,6 +6,7 @@
 #include "pydyn_core.h"
 #include "session_impl.h"
 
+#include <Dereference.h>
 #include <Expression.h>
 #include <Instruction.h>
 #include <InstructionDecoder.h>
@@ -46,6 +47,79 @@ const unsigned char *bytes_at(const Regions &rs, Address a, size_t &avail) {
 }
 
 // Evaluate a memory-address expression: "rip" (only the PC), "abs" (no register) or "reg".
+// Follows a springboard that forms its target in a register and returns to it, without
+// relying on its exact bytes: lea into registers (relative to the PC or to a register already
+// known), push or xchg of a known register onto the stack top, then ret. rz says whether %rsp
+// was moved down before anything was pushed (a red-zone skip).
+bool eval_reg_ret(const unsigned char *p, size_t avail, Address a, Architecture arch, Address &trg, bool &rz) {
+  InstructionDecoder d(p, std::min<size_t>(avail, 64), arch);
+  MachRegister pc = MachRegister::getPC(arch), sp = MachRegister::getStackPointer(arch);
+  std::map<MachRegister, Address> regs;
+  bool have_top = false, pushed = false;
+  Address top = 0, ia = a;
+  rz = false;
+  auto known = [&](const Operand &op, Address &v) {
+    std::set<RegisterAST::Ptr> rd;
+    op.getReadSet(rd);
+    if (rd.size() != 1 || op.readsMemory()) return false;
+    auto it = regs.find((*rd.begin())->getID());
+    if (it == regs.end()) return false;
+    v = it->second;
+    return true;
+  };
+  for (int k = 0; k < 8; ++k) {
+    Instruction in = d.decode();
+    if (!in.isValid()) return false;
+    Address next = ia + in.size();
+    entryID id = in.getOperation().getID();
+    if (in.getCategory() == c_ReturnInsn) {
+      if (!have_top) return false;
+      trg = top;
+      return true;
+    }
+    std::vector<Operand> ops;
+    in.getOperands(ops);
+    if (id == e_lea && ops.size() >= 2) {
+      std::set<RegisterAST::Ptr> w;
+      ops[0].getWriteSet(w);
+      if (w.size() != 1) return false;
+      MachRegister dst = (*w.begin())->getID();
+      if (dst == sp) {
+        if (!pushed) rz = true;
+      } else {
+        Expression::Ptr e = ops[1].getValue();
+        if (auto dr = boost::dynamic_pointer_cast<Dereference>(e)) {
+          std::vector<InstructionAST::Ptr> ch;
+          dr->getChildren(ch);
+          if (ch.empty()) return false;
+          e = boost::dynamic_pointer_cast<Expression>(ch[0]);
+        }
+        RegisterAST pr(pc);
+        e->bind(&pr, Result(u64, next));
+        for (auto &kv : regs) {
+          RegisterAST r(kv.first);
+          e->bind(&r, Result(u64, kv.second));
+        }
+        Result r = e->eval();
+        if (!r.defined) return false;
+        regs[dst] = r.convert<Address>();
+      }
+    } else if (id == e_push && !ops.empty()) {
+      pushed = true;
+      have_top = known(ops[0], top);
+    } else if (id == e_xchg && ops.size() == 2) {
+      // xchg %R,(%rsp): the stack top becomes R.
+      int reg = ops[0].readsMemory() ? 1 : ops[1].readsMemory() ? 0 : -1;
+      if (reg < 0 || !known(ops[reg], top)) return false;
+      have_top = true;
+    } else {
+      return false;
+    }
+    ia = next;
+  }
+  return false;
+}
+
 void classify(const Expression::Ptr &e, Address next, MachRegister pc, std::string &kind, bool &known,
               uint64_t &val) {
   std::set<Expression::Ptr> uses;
@@ -136,6 +210,7 @@ void write_tramps(std::ostream &out, const std::string &path, const std::vector<
     Instruction in = d.decode();
     j.s("insn", insn_text(in, oa));
     Address trg = 0;
+    bool rz_skip = false;
     std::string form = "jmp";
     // Far springboards (x86_64): push $lo; movl $hi,4(%rsp); ret  and  jmp *0(%rip); .quad T.
     auto le32 = [](const unsigned char *b) {
@@ -148,6 +223,12 @@ void write_tramps(std::ostream &out, const std::string &path, const std::vector<
     } else if (arch == Arch_x86_64 && avail >= 14 && p[0] == 0xff && p[1] == 0x25 && le32(p + 2) == 0) {
       trg = le32(p + 6) | le32(p + 10) << 32;
       form = "jmp-abs64";
+    } else if ((arch == Arch_x86_64 || arch == Arch_x86) && eval_reg_ret(p, avail, oa, arch, trg, rz_skip)) {
+      // A rewrite's far jump (dyninst e509e9bdfe): the target formed PC-relative in a register
+      // and returned to.
+      form = "reg-ret";
+    } else if ((arch == Arch_x86_64 || arch == Arch_x86) && p[0] == 0xcc) {
+      form = "trap";  // no room for a jump: the RT library's trap handler redirects at run time
     } else if (in.isValid() && in.getCategory() == c_BranchInsn) {
       Expression::Ptr t = in.getControlFlowTarget();
       if (t) {
@@ -159,6 +240,7 @@ void write_tramps(std::ostream &out, const std::string &path, const std::vector<
     }
     bool into = trg >= ilo && trg < ihi;
     j.a("trg", trg).s("form", form).b("into_inst", into);
+    if (form == "reg-ret") j.b("rz_skip", rz_skip);
     // An absolute target computed before OUT's sections were moved: show where it would land
     // with the function's own shift, and list the code from there.
     if (!into && trg && oa != fa) {
