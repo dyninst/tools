@@ -196,15 +196,16 @@ def needed_libs(binary: Path) -> List[str]:
 
 
 def syms(entry: builds.Entry, binary: Path, what: str, opts: JobOpts, deps: Optional[List[str]] = None,
-         tag: str = "") -> List[dict]:
+         tag: str = "", sizes: bool = False) -> List[dict]:
     if fixtures.is_fixture(binary):
         raise JobFailed("syms needs an ELF binary, not a byte fixture")
     binary = binary.resolve()
-    tag = tag or "%s.%s.syms-%s" % (binary.name, entry.label.replace(":", "_"), what)
+    tag = tag or "%s.%s.syms-%s%s" % (binary.name, entry.label.replace(":", "_"), what, "-sizes" if sizes else "")
     out = opts.outdir / (tag + ".jsonl")
-    job = {"kind": "syms", "binary": str(binary), "what": what, "out": str(out), "deps": deps or []}
+    job = {"kind": "syms", "binary": str(binary), "what": what, "out": str(out), "deps": deps or [],
+           "sizes": sizes}
     env_extra = {}
-    if what == "entry" and entry.features.get("bpatch"):
+    if (what == "entry" or (what == "vars" and sizes)) and entry.features.get("bpatch"):
         rt = install_libdir(entry) / "libdyninstAPI_RT.so"
         if rt.exists():
             job["rt_lib"] = str(rt)

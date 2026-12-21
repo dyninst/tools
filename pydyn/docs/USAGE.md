@@ -112,7 +112,23 @@ pydyn syms versions BIN
 pydyn syms entry BIN                # entry points, including main on stripped binaries (needs BPatch)
 pydyn syms vars BIN                 # variables (DWARF)
 pydyn syms funcs BIN
+pydyn syms vars BIN --sizes         # + section, Dyninst type size (tsize), BPatch_variableExpr size (bsize)
+pydyn syms funcs BIN --sizes        # + parsed extent: lowest block (lo), highest block end (hi), span, bytes
+pydyn syms vars BIN --mismatch      # only rows whose sizes disagree with the symbol's (implies --sizes)
+pydyn syms vars BIN --mismatch --dyninst master --dyninst my-pr
 ```
+
+`--sizes` puts each symbol's recorded size next to the sizes Dyninst uses for it. For a variable that is
+the size of its Dyninst type (`tsize`: a variable without type information gets Dyninst's "<no type>"
+type, whose size is `sizeof(int)`) and the size a `BPatch_variableExpr` reports for it (`bsize`, from
+opening the binary with BPatch, so it needs a build with BPatch). For a function it is the extent of the
+function ParseAPI parsed at that address, which needs a full parse; `size` there is
+`Function::getSize`, which SymtabAPI computes when the ELF symbol records size 0, and `ssize` is the size
+the symbol records. The extent is compared with `ssize`, or with `size` when `ssize` is 0. When the parsed span is shorter than
+the symbol, `tail` is the difference and `tail_pad` says whether those bytes are only padding (zeros,
+`nop` or `int3`); a padding tail is not a mismatch. A row whose sizes disagree with a
+nonzero symbol size ends in `<-- SIZE MISMATCH` (`"mismatch": true` in `--json`); a function that
+ParseAPI did not parse shows `parsed=-` and counts as a mismatch.
 
 ## live
 

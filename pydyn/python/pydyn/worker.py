@@ -114,7 +114,10 @@ def main(argv):
                     f.write(json.dumps({"r": "I", "in": tag, "error": str(e)}) + "\n")
     elif kind == "syms":
         s = open_session(_pydyn, job)
-        Path(out).write_text(s.syms(job["what"], job.get("deps", [])))
+        sizes = bool(job.get("sizes"))
+        if sizes and job["what"] == "funcs":
+            s.parse(threads=int(job.get("threads", 1)))
+        Path(out).write_text(s.syms(job["what"], job.get("deps", []), sizes=sizes))
     elif kind in ("live", "live_check", "ipa_ra", "slice", "jt"):
         s = open_session(_pydyn, job)
         s.parse(threads=int(job.get("threads", 1)))

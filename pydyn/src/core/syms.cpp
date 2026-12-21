@@ -4,7 +4,12 @@
 #include "pydyn_features.h"
 #include "session_impl.h"
 
+#include <CFG.h>
+#include <CodeObject.h>
 #include <Function.h>
+#include <InstructionDecoder.h>
+#include <Region.h>
+#include <Type.h>
 #include <Symbol.h>
 #include <Symtab.h>
 #include <Variable.h>
@@ -25,6 +30,11 @@ namespace pydyn {
 #if PYDYN_HAVE_BPATCH
 // syms_bpatch.cpp: functions BPatch finds at addr (incl. synthesized "main" for stripped binaries).
 void bpatch_entry_points(std::ostream &out, const std::string &path);
+// Size BPatch_variableExpr::getSize reports for each global, keyed by address; err set if the
+// binary could not be opened.
+std::map<uint64_t, unsigned> bpatch_var_sizes(const std::string &path,
+                                              const std::vector<std::pair<uint64_t, std::string>> &vars,
+                                              std::string &err);
 #endif
 
 namespace {
@@ -108,15 +118,84 @@ void versions(std::ostream &out, Symtab *st) {
   }
 }
 
-void funcs(std::ostream &out, Symtab *st) {
+std::string section_of(Symtab *st, uint64_t a) {
+  Region *r = st->findEnclosingRegion(a);
+  return r ? r->getRegionName() : "-";
+}
+
+// Extent of the parsed function that starts at each address: lowest block start, highest block
+// end, and the bytes its blocks cover (blocks shared with other functions count in each).
+struct Extent {
+  uint64_t lo, hi, bytes;
+  size_t blocks;
+};
+std::map<uint64_t, Extent> parsed_extents(Dyninst::ParseAPI::CodeObject *co) {
+  std::map<uint64_t, Extent> m;
+  for (auto *f : co->funcs()) {
+    Extent e{~0ULL, 0, 0, 0};
+    for (auto *b : f->blocks()) {
+      e.lo = std::min<uint64_t>(e.lo, b->start());
+      e.hi = std::max<uint64_t>(e.hi, b->end());
+      e.bytes += b->end() - b->start();
+      ++e.blocks;
+    }
+    if (e.blocks) m.emplace(f->addr(), e);
+  }
+  return m;
+}
+
+// True if [a, a+n) holds only padding: zero bytes, or instructions that decode as nop or int3.
+bool is_padding(const Session::Impl &im, uint64_t a, uint64_t n) {
+  const unsigned char *p = nullptr;
+  if (code_bytes(im, a, p) < n || !p) return false;
+  if (std::all_of(p, p + n, [](unsigned char c) { return c == 0; })) return true;
+  InstructionAPI::InstructionDecoder dec(p, n, session_arch(im));
+  for (uint64_t off = 0; off < n;) {
+    InstructionAPI::Instruction in = dec.decode();
+    if (!in.isValid() || !in.size()) return false;
+    std::string m = in.getOperation().format();
+    if (m.compare(0, 3, "nop") != 0 && m != "int3") return false;
+    off += in.size();
+  }
+  return true;
+}
+
+void funcs(std::ostream &out, const Session::Impl &im, Dyninst::ParseAPI::CodeObject *co) {
+  Symtab *st = im.st;
   std::vector<Function *> fs;
   st->getAllFunctions(fs);
   std::sort(fs.begin(), fs.end(), [](Function *a, Function *b) { return a->getOffset() < b->getOffset(); });
+  std::map<uint64_t, Extent> ext;
+  if (co) ext = parsed_extents(co);
   for (auto *f : fs) {
     std::vector<std::string> names(f->mangled_names_begin(), f->mangled_names_end());
     std::sort(names.begin(), names.end());
     JsonObj o(out);
     o.s("r", "SF").a("a", f->getOffset()).u("size", f->getSize()).list("names", names);
+    if (!co) continue;
+    o.s("sec", section_of(st, f->getOffset()));
+    // size is Function::getSize, which SymtabAPI computes for a symbol whose ELF size is 0;
+    // ssize is what the symbol itself records.
+    Symbol *fs0 = f->getFirstSymbol();
+    uint64_t ssize = fs0 ? fs0->getSize() : 0;
+    o.u("ssize", ssize);
+    auto it = ext.find(f->getOffset());
+    if (it == ext.end()) {
+      o.s("parsed", "-").b("mismatch", true);
+      continue;
+    }
+    const Extent &e = it->second;
+    o.a("lo", e.lo).a("hi", e.hi).u("span", e.hi - e.lo).u("bytes", e.bytes).u("blocks", e.blocks);
+    uint64_t size = ssize ? ssize : f->getSize(), span = e.hi - e.lo;
+    bool mis = e.lo != f->getOffset() || (size && span > size);
+    // The symbol often covers alignment padding after the last instruction; only a tail that is
+    // not padding means ParseAPI stopped short of the symbol's end.
+    if (!mis && size > span) {
+      bool pad = is_padding(im, e.hi, size - span);
+      o.u("tail", size - span).b("tail_pad", pad);
+      mis = !pad;
+    }
+    o.b("mismatch", mis);
   }
 }
 
@@ -156,16 +235,44 @@ void loc_fields(JsonObj &o, const std::vector<VariableLocation> &locs) {
   o.list("loc", v);
 }
 
-void vars(std::ostream &out, Symtab *st) {
+void vars(std::ostream &out, Symtab *st, const std::string &path, bool sizes) {
   std::vector<Variable *> gv;
   st->getAllVariables(gv);
   std::sort(gv.begin(), gv.end(), [](Variable *a, Variable *b) { return a->getOffset() < b->getOffset(); });
+  std::map<uint64_t, unsigned> bsize;
+  std::string berr = "built without BPatch";
+#if PYDYN_HAVE_BPATCH
+  if (sizes) {
+    std::vector<std::pair<uint64_t, std::string>> want;
+    for (auto *v : gv) {
+      auto n = v->mangled_names_begin();
+      want.emplace_back(v->getOffset(), n != v->mangled_names_end() ? *n : std::string());
+    }
+    berr.clear();
+    bsize = bpatch_var_sizes(path, want, berr);
+  }
+#else
+  (void)path;
+#endif
+  if (sizes && !berr.empty()) {
+    JsonObj o(out);
+    o.s("r", "BPERR").s("err", berr);
+  }
   for (auto *v : gv) {
     std::vector<std::string> names(v->mangled_names_begin(), v->mangled_names_end());
     Type *t = v->getType();
     JsonObj o(out);
     o.s("r", "GVAR").a("a", v->getOffset()).u("size", v->getSize()).list("names", names);
     o.s("type", t ? t->getName() : "?");
+    if (!sizes) continue;
+    o.s("sec", section_of(st, v->getOffset()));
+    if (t) o.u("tsize", t->getSize());
+    auto it = bsize.find(v->getOffset());
+    if (it != bsize.end()) o.u("bsize", it->second);
+    // A symbol size of 0 means the symbol does not record one; nothing to compare against.
+    bool mis = v->getSize() && ((t && t->getSize() != v->getSize()) ||
+                                (it != bsize.end() && it->second != v->getSize()));
+    o.b("mismatch", mis);
   }
   std::vector<Function *> fs;
   st->getAllFunctions(fs);
@@ -188,14 +295,15 @@ void vars(std::ostream &out, Symtab *st) {
 
 } // namespace
 
-void Session::write_syms(std::ostream &out, const std::string &what, const std::vector<std::string> &deps) const {
+void Session::write_syms(std::ostream &out, const std::string &what, const std::vector<std::string> &deps,
+                         bool sizes) const {
   Symtab *st = impl_->st;
   if (!st) throw std::runtime_error("syms needs a binary, not a byte fixture");
   if (what == "plt") plt(out, st, deps);
   else if (what == "versions") versions(out, st);
-  else if (what == "funcs") funcs(out, st);
+  else if (what == "funcs") funcs(out, *impl_, sizes ? impl_->co : nullptr);
   else if (what == "entry") entry(out, st, path_);
-  else if (what == "vars") vars(out, st);
+  else if (what == "vars") vars(out, st, path_, sizes);
   else throw std::runtime_error("unknown syms view: " + what + " (plt|versions|funcs|entry|vars)");
 }
 

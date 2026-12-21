@@ -63,7 +63,10 @@ public:
 
   // Symbol views (DESIGN.md §7.3): what = plt | versions | entry | vars | funcs.
   // deps: already-resolved paths of DT_NEEDED libraries, for binding PLT slots.
-  void write_syms(std::ostream &out, const std::string &what, const std::vector<std::string> &deps) const;
+  // sizes: vars adds section, type size and BPatch_variableExpr size; funcs adds the parsed
+  // extent (needs parse() first).
+  void write_syms(std::ostream &out, const std::string &what, const std::vector<std::string> &deps,
+                  bool sizes = false) const;
 
   // Dataflow (DESIGN.md §7.4, §7.5); all need parse() first.
   void write_live(std::ostream &out, uint64_t addr, const LiveOptions &o) const;

@@ -109,15 +109,15 @@ PYBIND11_MODULE(_pydyn, m) {
           py::arg("start"), py::arg("end"), py::arg("check_context") = false, py::arg("tag") = "")
       .def(
           "syms",
-          [](const Session &s, const std::string &what, const std::vector<std::string> &deps) {
+          [](const Session &s, const std::string &what, const std::vector<std::string> &deps, bool sizes) {
             std::ostringstream o;
             {
               py::gil_scoped_release nogil;
-              s.write_syms(o, what, deps);
+              s.write_syms(o, what, deps, sizes);
             }
             return o.str();
           },
-          py::arg("what"), py::arg("deps") = std::vector<std::string>())
+          py::arg("what"), py::arg("deps") = std::vector<std::string>(), py::arg("sizes") = false)
       .def(
           "live",
           [](const Session &s, uint64_t addr, bool after, const std::string &rules, bool why,

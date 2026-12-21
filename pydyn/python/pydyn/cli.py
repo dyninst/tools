@@ -400,11 +400,12 @@ def cmd_cfg_explain(a):
 SYMS_COLS = {
     "PLT": ("a", "name", "ver", "bound", "rtype", "got"),
     "VER": ("name", "a", "ver", "verfile", "dyn", "hidden", "type", "link"),
-    "SF": ("a", "size", "names"),
+    "SF": ("a", "size", "names", "ssize", "sec", "lo", "hi", "span", "bytes", "blocks", "tail", "tail_pad", "parsed"),
     "ENTRY": ("a", "func", "interp", "stripped", "load"),
     "SYMMAIN": ("name", "a", "src"),
     "BPMAIN": ("name", "a", "src", "mangled", "err"),
-    "GVAR": ("a", "size", "names", "type"),
+    "GVAR": ("a", "size", "names", "type", "sec", "tsize", "bsize"),
+    "BPERR": ("err",),
     "PARAM": ("fname", "name", "type", "loc"),
     "LVAR": ("fname", "name", "type", "loc"),
 }
@@ -422,6 +423,8 @@ def syms_line(r):
         elif isinstance(v, bool):
             v = "yes" if v else "no"
         parts.append("%s=%s" % (c, v) if c not in ("a", "name") else str(v))
+    if r.get("mismatch"):
+        parts.append("<-- SIZE MISMATCH")
     return " ".join(parts)
 
 
@@ -431,16 +434,24 @@ def cmd_syms(a):
     deps = []
     if a.view == "plt":
         deps = a.dep or ([] if a.no_deps else jobs.needed_libs(binary.resolve()))
-    per = {}
+    sizes = a.sizes or a.mismatch
+    if sizes and a.view not in ("vars", "funcs"):
+        print("pydyn syms: --sizes and --mismatch apply to the vars and funcs views", file=sys.stderr)
+        return 2
+    recs, per = {}, {}
     for sel in sels(a):
         e = jobs.entry_for(sel, opts)
-        per[e.label] = [syms_line(r) for r in jobs.syms(e, binary, a.view, opts, deps=deps)]
+        rs = jobs.syms(e, binary, a.view, opts, deps=deps, sizes=sizes)
+        if a.mismatch:
+            rs = [r for r in rs if r.get("mismatch") or r["r"] == "BPERR"]
+        recs[e.label] = rs
+        per[e.label] = [syms_line(r) for r in rs]
     if a.view == "plt" and deps:
         print("# deps (search order): %s" % " ".join(deps))
     labels = list(per)
     if len(labels) == 1:
         if a.json:
-            for r in jobs.syms(jobs.entry_for(sels(a)[0], opts), binary, a.view, opts, deps=deps):
+            for r in recs[labels[0]]:
                 print(json.dumps(r, sort_keys=True))
         else:
             for l in per[labels[0]]:
@@ -942,13 +953,19 @@ def build_parser():
     add_common(ex, multi=True)
     ex.set_defaults(func=cmd_cfg_explain)
 
-    sy = sub.add_parser("syms", help="symbol views: PLT binding, versions, entry points, variables")
+    sy = sub.add_parser("syms", help="symbol views: PLT binding, versions, entry points, variables, "
+                                     "functions; --sizes compares sizes")
     sy.add_argument("view", choices=("plt", "versions", "entry", "vars", "funcs"))
     sy.add_argument("binary")
     sy.add_argument("--dep", action="append", help="dependency to bind PLT slots against (repeatable; "
                                                    "default: DT_NEEDED resolved by ldd)")
     sy.add_argument("--no-deps", action="store_true")
     sy.add_argument("--json", action="store_true")
+    sy.add_argument("--sizes", action="store_true",
+                    help="vars: add section, Dyninst type size and BPatch_variableExpr size (opens the binary "
+                         "with BPatch); funcs: add the parsed extent (parses the binary)")
+    sy.add_argument("--mismatch", action="store_true",
+                    help="only rows whose sizes disagree with the symbol's (implies --sizes)")
     add_common(sy, multi=True)
     sy.set_defaults(func=cmd_syms)
 
