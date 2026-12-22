@@ -9,6 +9,7 @@ import json
 import os
 import platform
 import resource
+import secrets
 import shutil
 import signal
 import subprocess
@@ -42,6 +43,7 @@ class RunResult:
     timed_out: bool = False
     stderr_tail: List[str] = field(default_factory=list)
     env_diff: Dict[str, str] = field(default_factory=dict)
+    out: Optional[str] = None   # this run's private copy of job["out"]; read it with take_out()
 
     @property
     def ok(self) -> bool:
@@ -368,28 +370,61 @@ def run_worker(entry: "builds.Entry", job: dict, outdir: Path, tag: str, threads
                omp_wait: str = "passive", aslr: str = "inherit", timeout: Optional[float] = None,
                stall: Optional[float] = 300, echo: bool = False, gdb: bool = True, extra_env=None,
                line_filter=None):
+    """Run one worker job. Its files are named after `tag`, which only says what was run
+    (binary basename, build, view), so parallel runs into one outdir can share a tag. Each run
+    therefore writes under private names and moves its files to the tagged names when it
+    ends; the caller reads the output from its private copy (take_out), never the shared name."""
     outdir.mkdir(parents=True, exist_ok=True)
+    run_id = ".run-%d-%s" % (os.getpid(), secrets.token_hex(4))
+    public = {k: outdir / (tag + k) for k in (".job.json", ".result.json", ".log", ".triage.json")}
+    private = {k: Path(str(p) + run_id) for k, p in public.items()}
     job = dict(job)
+    out = Path(job["out"]) if job.get("out") else None
+    if out:
+        job["out"] = str(out) + run_id
     job.setdefault("label", entry.label)
     job["expect_id"] = entry.ident.get("id", "")[:12]
     job["inuse_dir"] = str(entry.path / "inuse")
-    job["result"] = str(outdir / (tag + ".result.json"))
+    job["result"] = str(private[".result.json"])
     job["threads"] = threads
     gdb_dir = outdir if gdb and find_gdb() else None
     if gdb_dir:
         job["crash_stop"] = True
-    jobfile = outdir / (tag + ".job.json")
-    jobfile.write_text(json.dumps(job, indent=1))
-    argv = aslr_prefix(aslr) + [sys.executable, "-m", "pydyn.worker", str(jobfile)]
+    private[".job.json"].write_text(json.dumps(job, indent=1))
+    argv = aslr_prefix(aslr) + [sys.executable, "-m", "pydyn.worker", str(private[".job.json"])]
     env = worker_env(entry, threads, omp_wait, progress=True)
     env.update(extra_env or {})
-    rr = run_watched(argv, env=env, timeout=timeout, stall=stall, log_path=outdir / (tag + ".log"), echo=echo,
+    rr = run_watched(argv, env=env, timeout=timeout, stall=stall, log_path=private[".log"], echo=echo,
                      gdb_dir=gdb_dir, gdb_tag=tag, line_filter=line_filter)
     result = {}
-    rp = Path(job["result"])
+    rp = private[".result.json"]
     if rr.ok and rp.exists():
         result = json.loads(rp.read_text())
     triage = rr.to_json()
     triage.update(job=tag, build=entry.label, id12=entry.id12, aslr=aslr, threads=threads, omp_wait=omp_wait)
-    (outdir / (tag + ".triage.json")).write_text(json.dumps(triage, indent=1, default=str))
+    private[".triage.json"].write_text(json.dumps(triage, indent=1, default=str))
+    for k, p in private.items():
+        if p.exists():
+            os.replace(str(p), str(public[k]))
+    if out:
+        mine = Path(job["out"])
+        if mine.exists() and rr.ok:
+            # The tagged name gets a hard link; the private name stays until take_out reads it.
+            tmp = Path(str(mine) + ".pub")
+            os.link(str(mine), str(tmp))
+            os.replace(str(tmp), str(out))
+            rr.out = str(mine)
+        elif mine.exists():
+            os.replace(str(mine), str(out))
     return rr, result
+
+
+def take_out(rr: RunResult) -> str:
+    """The text of this run's own output file, which is then removed (its tagged copy stays)."""
+    if not rr.out:
+        raise RuntimeError("the worker left no output file")
+    p = Path(rr.out)
+    try:
+        return p.read_text()
+    finally:
+        p.unlink()

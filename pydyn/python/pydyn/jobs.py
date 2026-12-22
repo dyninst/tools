@@ -111,7 +111,8 @@ def cfg_dump(entry: builds.Entry, binary: Path, opts: JobOpts, out: Optional[Pat
                                 aslr=opts.aslr, timeout=opts.timeout, stall=opts.stall, echo=opts.echo, gdb=opts.gdb)
     if not rr.ok:
         _fail("cfg dump of %s with %s" % (binary.name, entry.label), rr)
-    m, recs = fmt_cfg.read_jsonl(jsonl)
+    m, recs = fmt_cfg.read_jsonl(rr.out)
+    Path(rr.out).unlink()
     m.update(meta)
     m["threads"] = result.get("meta", {}).get("threads", opts.threads)
     m["omp_max_threads"] = result.get("meta", {}).get("omp_max_threads", "?")
@@ -165,7 +166,7 @@ def insn(entry: builds.Entry, opts: JobOpts, tag: str, **job) -> List[dict]:
                            aslr=opts.aslr, timeout=opts.timeout, stall=opts.stall, echo=opts.echo, gdb=opts.gdb)
     if not rr.ok:
         _fail("insn query with %s" % entry.label, rr)
-    recs = [json.loads(l) for l in out.read_text().splitlines() if l.strip()]
+    recs = [json.loads(l) for l in run.take_out(rr).splitlines() if l.strip()]
     return recs
 
 
@@ -213,7 +214,7 @@ def syms(entry: builds.Entry, binary: Path, what: str, opts: JobOpts, deps: Opti
                            aslr=opts.aslr, timeout=opts.timeout, stall=opts.stall, echo=opts.echo, gdb=opts.gdb)
     if not rr.ok:
         _fail("syms %s of %s with %s" % (what, binary.name, entry.label), rr)
-    return [json.loads(l) for l in out.read_text().splitlines() if l.strip()]
+    return [json.loads(l) for l in run.take_out(rr).splitlines() if l.strip()]
 
 
 # ---------------------------------------------------------------- explain
@@ -274,7 +275,7 @@ def insn_ranges(entry: builds.Entry, binary: Path, ranges: List[list], opts: Job
                            aslr=opts.aslr, timeout=opts.timeout, stall=opts.stall, echo=opts.echo, gdb=opts.gdb)
     if not rr.ok:
         _fail("boundary decode with %s" % entry.label, rr)
-    return [json.loads(l) for l in out.read_text().splitlines() if l.strip()]
+    return [json.loads(l) for l in run.take_out(rr).splitlines() if l.strip()]
 
 
 # ---------------------------------------------------------------- dataflow (Phase 3)
@@ -291,7 +292,7 @@ def _records(entry: builds.Entry, opts: JobOpts, tag: str, job: dict, what: str,
                            extra_env=extra_env, line_filter=line_filter)
     if not rr.ok:
         _fail("%s with %s" % (what, entry.label), rr)
-    return [json.loads(l) for l in out.read_text().splitlines() if l.strip()], rr
+    return [json.loads(l) for l in run.take_out(rr).splitlines() if l.strip()], rr
 
 
 def _tag(binary: Path, entry: builds.Entry, what: str) -> str:
