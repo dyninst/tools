@@ -37,28 +37,45 @@ void bpatch_entry_points(std::ostream &out, const std::string &path) {
   // The BPatch object (and its binary edit) is torn down with bp; nothing is written out.
 }
 
-std::map<uint64_t, unsigned> bpatch_var_sizes(const std::string &path,
-                                              const std::vector<std::pair<uint64_t, std::string>> &vars,
-                                              std::string &err) {
-  std::map<uint64_t, unsigned> m;
+std::vector<long long> bpatch_var_sizes(const std::string &path,
+                                        const std::vector<std::pair<uint64_t, std::vector<std::string>>> &vars,
+                                        std::string &err) {
+  std::vector<long long> r(vars.size(), -1);
   BPatch bp;
   bp.setTypeChecking(false);
   BPatch_binaryEdit *be = bp.openBinary(path.c_str(), false);
   if (!be) {
     err = "openBinary failed";
-    return m;
+    return r;
   }
   BPatch_image *img = be->getImage();
   BPatch_Vector<BPatch_variableExpr *> all;
   img->getVariables(all);
-  for (auto *v : all) m.emplace(reinterpret_cast<uint64_t>(v->getBaseAddr()), v->getSize());
-  // Variables getVariables does not list (e.g. without debug info) are looked up by name.
-  for (auto &w : vars) {
-    if (m.count(w.first) || w.second.empty()) continue;
-    BPatch_variableExpr *v = img->findVariable(w.second.c_str(), false);
-    if (v && reinterpret_cast<uint64_t>(v->getBaseAddr()) == w.first) m.emplace(w.first, v->getSize());
+  // Several variables can share an address (completed.N and __TMC_END__), each with its own
+  // size, so a row is matched by address and one of its names, never by address alone.
+  std::map<std::pair<uint64_t, std::string>, unsigned> by_name;
+  for (auto *v : all)
+    if (v->getName()) by_name.emplace(std::make_pair(reinterpret_cast<uint64_t>(v->getBaseAddr()), v->getName()), v->getSize());
+  for (size_t i = 0; i < vars.size(); ++i) {
+    const auto &w = vars[i];
+    for (const auto &n : w.second) {
+      auto it = by_name.find({w.first, n});
+      if (it != by_name.end()) {
+        r[i] = it->second;
+        break;
+      }
+    }
+    if (r[i] >= 0) continue;
+    // Variables getVariables does not list (e.g. without debug info) are looked up by name.
+    for (const auto &n : w.second) {
+      BPatch_variableExpr *v = img->findVariable(n.c_str(), false);
+      if (v && reinterpret_cast<uint64_t>(v->getBaseAddr()) == w.first) {
+        r[i] = v->getSize();
+        break;
+      }
+    }
   }
-  return m;
+  return r;
 }
 
 } // namespace pydyn

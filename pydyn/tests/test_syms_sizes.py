@@ -89,3 +89,38 @@ def test_funcs_parsed_extent(tmp_path):
 def test_sizes_needs_vars_or_funcs(tmp_path):
     r = pydyn("syms", "versions", "--sizes", "/bin/true", outdir=tmp_path / "o", check=False)
     assert r.returncode == 2 and "apply to the vars and funcs views" in r.stderr
+
+
+
+# Three data symbols at one address with different sizes, like crtstuff's completed.N (1 byte)
+# and __TMC_END__ (0). SymtabAPI keeps one Variable per (address, size).
+SHARED_SRC = r"""
+__asm__(".data\n.balign 8\n"
+        ".globl zero\n.type zero, @object\n.size zero, 0\n"
+        ".globl small\n.type small, @object\n.size small, 1\n"
+        ".globl big\n.type big, @object\n.size big, 8\n"
+        "zero:\nsmall:\nbig:\n.quad 7\n.text\n");
+extern long big;
+extern char small;
+int main(void) { return (int)big + small; }
+"""
+
+
+@needs_gcc
+@pytest.mark.dyninst
+def test_vars_sharing_an_address_keep_their_own_sizes(tmp_path):
+    c = tmp_path / "s.c"
+    c.write_text(SHARED_SRC)
+    out = tmp_path / "s"
+    subprocess.run(["gcc", "-O1", str(c), "-o", str(out)], check=True)
+    recs = _recs(tmp_path, "vars", "--sizes", str(out))
+    rows = [r for r in recs if r["r"] == "GVAR" and {"zero", "small", "big"} & set(r["names"])]
+    # One row each, same address, ordered by symbol size.
+    assert [(r["names"], r["size"]) for r in rows] == [(["zero"], 0), (["small"], 1), (["big"], 8)], rows
+    assert len({r["a"] for r in rows}) == 1
+    zero, small, big = rows
+    # Where Dyninst sizes untyped variables from their symbol (dyninst#2717), each row
+    # shows its own variable's size, not whichever variable came first at the address.
+    if big.get("bsize") == 8:
+        assert small.get("bsize") == 1, rows
+        assert zero.get("bsize") != 8, rows

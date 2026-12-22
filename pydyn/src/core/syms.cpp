@@ -32,9 +32,9 @@ namespace pydyn {
 void bpatch_entry_points(std::ostream &out, const std::string &path);
 // Size BPatch_variableExpr::getSize reports for each global, keyed by address; err set if the
 // binary could not be opened.
-std::map<uint64_t, unsigned> bpatch_var_sizes(const std::string &path,
-                                              const std::vector<std::pair<uint64_t, std::string>> &vars,
-                                              std::string &err);
+std::vector<long long> bpatch_var_sizes(const std::string &path,
+                                        const std::vector<std::pair<uint64_t, std::vector<std::string>>> &vars,
+                                        std::string &err);
 #endif
 
 namespace {
@@ -238,15 +238,24 @@ void loc_fields(JsonObj &o, const std::vector<VariableLocation> &locs) {
 void vars(std::ostream &out, Symtab *st, const std::string &path, bool sizes) {
   std::vector<Variable *> gv;
   st->getAllVariables(gv);
-  std::sort(gv.begin(), gv.end(), [](Variable *a, Variable *b) { return a->getOffset() < b->getOffset(); });
-  std::map<uint64_t, unsigned> bsize;
+  auto first_name = [](Variable *v) {
+    auto n = v->mangled_names_begin();
+    return n != v->mangled_names_end() ? *n : std::string();
+  };
+  std::sort(gv.begin(), gv.end(), [&](Variable *a, Variable *b) {
+    if (a->getOffset() != b->getOffset()) return a->getOffset() < b->getOffset();
+    if (a->getSize() != b->getSize()) return a->getSize() < b->getSize();
+    return first_name(a) < first_name(b);
+  });
+  std::vector<long long> bsize(gv.size(), -1);
   std::string berr = "built without BPatch";
 #if PYDYN_HAVE_BPATCH
   if (sizes) {
-    std::vector<std::pair<uint64_t, std::string>> want;
+    std::vector<std::pair<uint64_t, std::vector<std::string>>> want;
     for (auto *v : gv) {
-      auto n = v->mangled_names_begin();
-      want.emplace_back(v->getOffset(), n != v->mangled_names_end() ? *n : std::string());
+      std::vector<std::string> ns(v->mangled_names_begin(), v->mangled_names_end());
+      ns.insert(ns.end(), v->pretty_names_begin(), v->pretty_names_end());
+      want.emplace_back(v->getOffset(), std::move(ns));
     }
     berr.clear();
     bsize = bpatch_var_sizes(path, want, berr);
@@ -258,7 +267,8 @@ void vars(std::ostream &out, Symtab *st, const std::string &path, bool sizes) {
     JsonObj o(out);
     o.s("r", "BPERR").s("err", berr);
   }
-  for (auto *v : gv) {
+  for (size_t i = 0; i < gv.size(); ++i) {
+    Variable *v = gv[i];
     std::vector<std::string> names(v->mangled_names_begin(), v->mangled_names_end());
     Type *t = v->getType();
     JsonObj o(out);
@@ -267,11 +277,11 @@ void vars(std::ostream &out, Symtab *st, const std::string &path, bool sizes) {
     if (!sizes) continue;
     o.s("sec", section_of(st, v->getOffset()));
     if (t) o.u("tsize", t->getSize());
-    auto it = bsize.find(v->getOffset());
-    if (it != bsize.end()) o.u("bsize", it->second);
+    long long bs = bsize[i];
+    if (bs >= 0) o.u("bsize", static_cast<uint64_t>(bs));
     // A symbol size of 0 means the symbol does not record one; nothing to compare against.
     bool mis = v->getSize() && ((t && t->getSize() != v->getSize()) ||
-                                (it != bsize.end() && it->second != v->getSize()));
+                                (bs >= 0 && static_cast<uint64_t>(bs) != v->getSize()));
     o.b("mismatch", mis);
   }
   std::vector<Function *> fs;
