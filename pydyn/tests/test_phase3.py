@@ -74,8 +74,9 @@ def test_ipa_ra_skips_syscalls(tmp_path):
 def test_abi_dump_and_vs(tmp_path):
     r = pydyn("live", "--abi", "x86_64", "--json", outdir=tmp_path / "o")
     sets = {x["set"]: x["regs"] for x in _json(r) if x["r"] == "ABI"}
-    assert sets["param"] == ["rdi", "rsi", "rdx", "rcx", "r8", "r9"] or set(sets["param"]) == {
-        "rdi", "rsi", "rdx", "rcx", "r8", "r9"}
+    # The six integer argument registers; since dyninst#2535 the set also holds rax (the vector
+    # register count for varargs), r10 (static chain) and the vector argument registers.
+    assert {"rdi", "rsi", "rdx", "rcx", "r8", "r9"} <= set(sets["param"])
     saved = tmp_path / "abi.json"
     saved.write_text(r.stdout)
     same = pydyn("live", "--abi", "x86_64", "--vs", str(saved), outdir=tmp_path / "o")

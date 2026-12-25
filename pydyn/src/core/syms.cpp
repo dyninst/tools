@@ -39,11 +39,36 @@ std::vector<long long> bpatch_var_sizes(const std::string &path,
 
 namespace {
 
-std::string versions_of(const Symbol *s) {
+// Symbol's version accessors changed in dyninst#2574 (4d0d5d5633): they used to fill an
+// out-parameter and return false when there was nothing; now they return the value, empty when
+// there is nothing. The first overload of each pair wins where the new form compiles; the
+// second serves installs built before #2574.
+template <class S>
+auto version_names(const S *s, int) -> decltype(std::vector<std::string>(s->getVersions())) {
+  return s->getVersions();
+}
+template <class S>
+std::vector<std::string> version_names(const S *s, long) {
   std::vector<std::string> *v = nullptr;
+  if (s->getVersions(v) && v) return *v;
+  return {};
+}
+template <class S>
+auto version_file(const S *s, int) -> decltype(std::string(s->getVersionFileName())) {
+  return s->getVersionFileName();
+}
+template <class S>
+std::string version_file(const S *s, long) {
+  std::string f;
+  s->getVersionFileName(f);
+  return f;
+}
+
+std::string version_file_of(const Symbol *s) { return version_file(s, 0); }
+
+std::string versions_of(const Symbol *s) {
   std::string r;
-  if (s->getVersions(v) && v)
-    for (auto &x : *v) r += (r.empty() ? "" : ",") + x;
+  for (auto &x : version_names(s, 0)) r += (r.empty() ? "" : ",") + x;
   return r;
 }
 
@@ -72,9 +97,7 @@ void plt(std::ostream &out, Symtab *st, const std::vector<std::string> &deps) {
     o.s("r", "PLT").a("a", r.target_addr()).a("got", r.rel_addr()).s("name", r.name());
     o.s("rtype", relocationEntry::relType2Str(r.getRelType(), st->getAddressWidth()));
     if (Symbol *ds = r.getDynSym()) {
-      std::string vf;
-      ds->getVersionFileName(vf);
-      o.s("ver", versions_of(ds)).s("verfile", vf);
+      o.s("ver", versions_of(ds)).s("verfile", version_file_of(ds));
     }
     // Bind against the given dependencies, first definition wins (search order = deps order).
     std::string where = "-", how;
@@ -109,8 +132,7 @@ void versions(std::ostream &out, Symtab *st) {
   });
   for (auto &t : rows) {
     Symbol *s = std::get<2>(t);
-    std::string vf;
-    s->getVersionFileName(vf);
+    std::string vf = version_file_of(s);
     JsonObj o(out);
     o.s("r", "VER").s("name", s->getMangledName()).a("a", s->getOffset()).s("ver", versions_of(s));
     o.s("verfile", vf).b("dyn", s->isInDynSymtab()).b("hidden", s->getVersionHidden());
