@@ -43,6 +43,18 @@ def test_riscv64_without_capstone_is_refused_cleanly(tmp_path):
     assert r.returncode == 2 and "DYNINST_ENABLE_CAPSTONE" in r.stderr and "signal" not in r.stderr
 
 
+@pytest.mark.parametrize("arch", ["gfx908", "gfx90a", "gfx940", "gfx942", "amdgpu_gfx950", "gfx950"])
+def test_insn_amdgpu_arches(arch, tmp_path):
+    # s_endpgm (0xbf810000) has the same encoding in every gfx9 family.
+    (r,) = insn_json(arch, "000081bf", tmp_path)
+    assert r["valid"] and r["len"] == 4 and r["text"].strip().lower() == "s_endpgm"
+
+
+def test_unknown_arch_lists_the_known_ones(tmp_path):
+    r = pydyn("insn", "--arch", "gfx1250", "000081bf", outdir=tmp_path / "o", check=False)
+    assert r.returncode != 0 and "unknown --arch gfx1250" in r.stderr and "gfx950" in r.stderr
+
+
 @pytest.mark.parametrize("arch,hexs,text,cat,reads", GOLDEN)
 def test_insn_goldens(arch, hexs, text, cat, reads, tmp_path):
     (r,) = insn_json(arch, hexs, tmp_path)

@@ -15,6 +15,11 @@ from . import __version__, builds, diff, fixtures, fmt_cfg, insnfmt, jobs, rwche
 
 ARCH_ALIASES = {"x86_64": "x86_64", "amd64": "x86_64", "i386": "i386", "x86": "i386", "aarch64": "aarch64",
                 "arm64": "aarch64", "ppc64le": "ppc64le", "ppc64": "ppc64le", "riscv64": "riscv64"}
+# Dyninst has one decoder per AMDGPU family; gfx942 is decoded by the gfx940 one.
+AMDGPU_ARCHES = {"gfx908": "amdgpu_gfx908", "gfx90a": "amdgpu_gfx90a", "gfx940": "amdgpu_gfx940",
+                 "gfx942": "amdgpu_gfx940", "gfx950": "amdgpu_gfx950"}
+ARCH_ALIASES.update(AMDGPU_ARCHES)
+ARCH_ALIASES.update({"amdgpu_" + k: v for k, v in AMDGPU_ARCHES.items()})
 
 
 def add_common(p, multi=False):
@@ -270,7 +275,9 @@ def cmd_insn(a):
         entry = jobs.entry_for(sel, opts)
         tag = "insn.%s.%d" % (entry.label.replace(":", "_"), os.getpid())
         if a.arch:
-            arch = ARCH_ALIASES.get(a.arch, a.arch)
+            arch = ARCH_ALIASES.get(a.arch)
+            if arch is None:
+                raise SystemExit("unknown --arch %s; known: %s" % (a.arch, ", ".join(sorted(ARCH_ALIASES))))
             if arch == "riscv64" and not entry.features.get("capstone"):
                 raise jobs.JobFailed("build %s cannot decode riscv64: its install was configured without "
                                      "DYNINST_ENABLE_CAPSTONE (Dyninst would assert)" % entry.label)
@@ -1047,7 +1054,7 @@ def build_parser():
 
     i = sub.add_parser("insn", help="decode and explain instructions")
     i.add_argument("target", nargs="+", help="HEX bytes (with --arch), a binary or a byte fixture (.yaml)")
-    i.add_argument("--arch")
+    i.add_argument("--arch", help="decode HEX bytes as: " + ", ".join(sorted(ARCH_ALIASES)))
     i.add_argument("--base", default="0")
     i.add_argument("--addr")
     i.add_argument("--count", type=int, default=1)

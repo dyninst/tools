@@ -254,7 +254,10 @@ void emit_stream(std::ostream &out, const unsigned char *p, size_t n, Address ba
 
 } // namespace
 
-std::vector<std::string> arch_names() { return {"x86_64", "i386", "aarch64", "ppc64le", "ppc64", "riscv64"}; }
+std::vector<std::string> arch_names() {
+  return {"x86_64", "i386", "aarch64", "ppc64le", "ppc64", "riscv64",
+          "amdgpu_gfx908", "amdgpu_gfx90a", "amdgpu_gfx940", "amdgpu_gfx950"};
+}
 
 Architecture arch_of(const std::string &s) {
   if (s == "x86_64" || s == "amd64") return Arch_x86_64;
@@ -265,6 +268,7 @@ Architecture arch_of(const std::string &s) {
   if (s == "amdgpu_gfx908") return Arch_amdgpu_gfx908;
   if (s == "amdgpu_gfx90a") return Arch_amdgpu_gfx90a;
   if (s == "amdgpu_gfx940") return Arch_amdgpu_gfx940;
+  if (s == "amdgpu_gfx950") return Arch_amdgpu_gfx950;
   throw std::runtime_error("unknown arch: " + s);
 }
 
