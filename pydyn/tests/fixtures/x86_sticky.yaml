@@ -1,0 +1,6 @@
+# pydyn-fixture/1: an F3-prefixed tzcnt before a branch, for the sticky-prefix decoder leak (#2653)
+arch: x86_64
+base: 0x1000
+funcs: {f: 0x1000}
+code:
+  0x1000: "f3480fbcc7 4885ff 7403 4801c8 c3"   # tzcnt rax,rdi; test rdi,rdi; je +3; add rax,rcx; ret

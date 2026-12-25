@@ -1,0 +1,12 @@
+# pydyn-fixture/1: x86_64 traps and MMX, the places dyninst#2535 changes liveness by
+# design: only `syscall` uses the syscall sets; int3, `int 0x80` and `int N` read every register
+# and kill none (review of dyninst#2535); each MMX register has its own bit.
+arch: x86_64
+base: 0x1000
+funcs: {t1: 0x1000, t2: 0x1010, t3: 0x1020, t4: 0x1030, t5: 0x1040}
+code:
+  0x1000: "b83c000000 cc 4801f8 c3"     # mov eax,60; int3; add rax,rdi; ret
+  0x1010: "b801000000 cd80 c3"          # mov eax,1; int 0x80; ret
+  0x1020: "b83c000000 0f05 4801f8 c3"   # mov eax,60; syscall; add rax,rdi; ret
+  0x1030: "0f6fc8 0f7ed0 c3"            # movq mm1,mm0; movd eax,mm2; ret
+  0x1040: "cd03 c3"                     # int 3; ret

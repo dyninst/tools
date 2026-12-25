@@ -1,0 +1,5 @@
+# pydyn-fixture/1: cbz over one instruction, then ret
+arch: aarch64
+funcs: {g: 0x0}
+code:
+  0x0: "400000b4 200080d2 c0035fd6"   # cbz x0, +8; mov x0, #1; ret

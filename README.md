@@ -16,6 +16,12 @@ Static analysis of libdl calls in ELF binaries.
 
 A simple command-line interface for performing Dyninst functions.
 
+### [pydyn](pydyn)
+
+A command-line debugging front end for Dyninst: canonical CFG dumps and cross-build diffs,
+instruction decoding checks, register liveness with provenance, slices and jump tables, and
+static rewrites with trampoline listings, against one or several Dyninst installs.
+
 ### [Fleece](fleece)
 
 A fuzzing tool for comparing instruction decoders.
